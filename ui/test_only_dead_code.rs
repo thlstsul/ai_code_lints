@@ -21,7 +21,7 @@ pub mod widget {
         pub name: String,
     }
     impl Widget {
-        // 关联函数不是候选项：不触发
+        // 仅在 main 中被调用 → Real，不触发
         pub fn helper(&self) {}
     }
     // 仅被（被剥离的）cfg(test) 代码引用 → 触发
@@ -42,6 +42,12 @@ pub type TestOnlyAlias = u32;
 pub struct TestOnlyTuple(pub u32);
 pub struct TestOnlyStruct {
     pub x: u32,
+}
+
+pub struct TestOnlyMethod;
+impl TestOnlyMethod {
+    // 仅被 #[test] 函数以方法调用语法调用 → 触发
+    pub fn test_only_hit(&self) {}
 }
 
 // ---------------------------------------------------------------------------
@@ -66,6 +72,7 @@ fn test_references() {
     let _ = TestOnlyTuple(1);
     let _ = TestOnlyStruct { x: 1 };
     let _ = UsedBoth;
+    TestOnlyMethod.test_only_hit();
 }
 
 #[cfg(test)]
@@ -87,4 +94,8 @@ mod tests {
 fn main() {
     // main 中的引用按真实代码计：real_caller / UsedBoth 均不触发
     let _ = real_caller();
+    widget::Widget {
+        name: String::new(),
+    }
+    .helper();
 }

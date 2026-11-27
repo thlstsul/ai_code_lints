@@ -7,14 +7,6 @@ LL |     pub struct NeverReferenced;
    = help: delete it, or make it non-pub so rustc's dead code analysis can check it
    = note: `#[warn(test_only_dead_code)]` on by default
 
-warning: item `widget` is only referenced by test code
-  --> $DIR/test_only_dead_code.rs:18:1
-   |
-LL | pub mod widget {
-   | ^^^^^^^^^^^^^^
-   |
-   = help: delete it, or make it non-pub so rustc's dead code analysis can check it
-
 warning: item `dead_helper` is only referenced by test code
   --> $DIR/test_only_dead_code.rs:28:5
    |
@@ -76,6 +68,14 @@ warning: item `TestOnlyStruct` is only referenced by test code
    |
 LL | pub struct TestOnlyStruct {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: delete it, or make it non-pub so rustc's dead code analysis can check it
+
+warning: item `test_only_hit` is only referenced by test code
+  --> $DIR/test_only_dead_code.rs:50:5
+   |
+LL |     pub fn test_only_hit(&self) {}
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
    |
    = help: delete it, or make it non-pub so rustc's dead code analysis can check it
 

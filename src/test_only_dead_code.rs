@@ -8,7 +8,7 @@ use clippy_utils::diagnostics::span_lint_and_help;
 use dylint_linting::config_or_default;
 use rustc_hir::def::{DefKind, Res};
 use rustc_hir::def_id::LocalDefId;
-use rustc_hir::{HirId, Item, ItemKind, Node, Path};
+use rustc_hir::{Expr, ExprKind, HirId, ImplItem, ImplItemKind, Item, ItemKind, Node, Path};
 use rustc_lint::{LateContext, LateLintPass};
 use rustc_middle::middle::codegen_fn_attrs::CodegenFnAttrFlags;
 use rustc_span::sym;
@@ -236,6 +236,59 @@ impl<'tcx> LateLintPass<'tcx> for TestOnlyDeadCode {
             return;
         }
         self.candidates.push(item.owner_id.def_id);
+    }
+
+    /// `impl` 块里的关联函数在 HIR 中是 `ImplItem` 而不是 `Item`，须单独收集。
+    /// 只取 inherent impl 的 `pub` 方法：trait impl 的方法由 trait 定义约束，
+    /// 无法独立删除，不作为候选。
+    fn check_impl_item(&mut self, cx: &LateContext<'tcx>, item: &'tcx ImplItem<'tcx>) {
+        if !matches!(item.kind, ImplItemKind::Fn(..)) {
+            return;
+        }
+        if !cx
+            .tcx
+            .visibility(item.owner_id.def_id.to_def_id())
+            .is_public()
+        {
+            return;
+        }
+        let owner = cx.tcx.hir_get_parent_item(item.hir_id());
+        if let Node::Item(owner_item) = cx.tcx.hir_node_by_def_id(owner.def_id)
+            && let ItemKind::Impl(imp) = owner_item.kind
+            && imp.of_trait.is_none()
+            && !is_in_test_context(cx, item.hir_id())
+        {
+            self.candidates.push(item.owner_id.def_id);
+        }
+    }
+
+    /// 方法调用（`recv.method(...)`）不经 `check_path`：方法解析在 typeck
+    /// 阶段完成。这里经 typeck 解析出被调方并记入引用，kind 取决于调用处
+    /// 是否处于测试上下文。
+    fn check_expr(&mut self, cx: &LateContext<'tcx>, expr: &'tcx Expr<'tcx>) {
+        if !matches!(expr.kind, ExprKind::MethodCall(..)) {
+            return;
+        }
+        let Some((_, def_id)) = cx.typeck_results().type_dependent_def(expr.hir_id) else {
+            return;
+        };
+        let Some(local) = def_id.as_local() else {
+            return;
+        };
+        // 递归自引用不算引用。
+        let owner = cx.tcx.hir_get_parent_item(expr.hir_id);
+        if owner.def_id == local {
+            return;
+        }
+        let kind = if is_in_test_context(cx, expr.hir_id) {
+            RefKind::TestOnly
+        } else {
+            RefKind::Real
+        };
+        let entry = self.refs.entry(local).or_insert(kind);
+        if kind == RefKind::Real {
+            *entry = RefKind::Real;
+        }
     }
 
     fn check_crate_post(&mut self, cx: &LateContext<'tcx>) {
